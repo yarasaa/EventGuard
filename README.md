@@ -643,7 +643,7 @@ or prevent an application's direct calls to `SubmitAsync`.
 | `Worker.LeaseDuration` | 30 seconds; positive, at most one hour |
 | `Worker.IdleDelay`, `Worker.FaultDelay` | 250 ms / 1 second; positive, at most one minute |
 | `Worker.HandlerTimeout` | Disabled; positive supported timer duration or `disabled`. Typed consumers and `WorkPump` cancel the handler token and record a transient `TimeoutException` attempt. Prefer a value below `LeaseDuration`. See [handler deadlines and failure logs](#handler-deadlines-and-failure-logs). |
-| `Worker.MaximumConsecutiveFaults` | `unlimited`; 1–1,000,000. Typed consumers log claim/settlement faults and retry after `FaultDelay`; this many consecutive faults in one loop stop the host. |
+| `Worker.MaximumConsecutiveFaults` | 10 for typed consumers; 1–1,000,000. Claim/settlement faults are logged and retried after `FaultDelay`; this many consecutive faults in one loop stop the host. A low-level `WorkPump` with a fault callback retries without a limit unless you set one. |
 | `Worker.StartupTimeout`, `Worker.SettlementTimeout` | 5 / 10 seconds; positive supported timer durations |
 | `Worker.ExternalCallTimeout` | Omitted: remaining lease; configured: positive timer duration, capped by the actual remaining lease and shared permit |
 | `Worker.ExternalPermitRetention`, `ExternalPermitCleanupInterval` | 1 day / 5 minutes. Retention: 1 hour–365 days or `disabled`; interval: 1 second–1 day. Full cleanup pages continue on subsequent polls. |
@@ -1126,8 +1126,9 @@ terminal. A low-level `WorkPump` without a fault callback stops on an unhandled
 infrastructure fault and exposes it to the host. Hosted typed consumers (`AddJsonConsumer`,
 `AddKafkaJsonConsumer`, `AddRabbitMqJsonConsumer`) supply one: a claim or settlement fault
 such as a dropped connection, failover or deadlock is logged and retried after
-`Worker.FaultDelay`. Set `Worker.MaximumConsecutiveFaults` to stop the host when a fault
-persists. Startup validation always fails fast. Cancellation does not prove rollback, and
+`Worker.FaultDelay`. After `Worker.MaximumConsecutiveFaults` consecutive faults in one loop
+(default 10, about ten seconds) the host still stops with a failure, so a persistent fault such
+as a missing table or revoked permission restarts the process. Startup validation always fails fast. Cancellation does not prove rollback, and
 arbitrary user handlers must cooperate with shutdown and `Worker.HandlerTimeout`.
 
 | Operation | Rule |

@@ -75,6 +75,42 @@ public sealed class ResilienceTests
     }
 
     [Fact]
+    public async Task Hosted_consumer_stops_after_the_default_fault_limit_when_a_fault_persists()
+    {
+        var (builder, _) = Builder();
+        var store = new ScriptedStore { FailedClaims = int.MaxValue };
+        builder.Services.AddEventGuard().AddJsonConsumer<Message, Session, NoopHandler>("messages", Options(Worker()), _ => store);
+        using var host = builder.Build();
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = lifetime.ApplicationStopping.Register(() => stopping.TrySetResult());
+        await host.StartAsync();
+        await stopping.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        // A missing table or revoked permission must still restart the process, as the onboarding check requires.
+        Assert.Equal(HostedWorkerOptions.DefaultMaximumConsecutiveFaults, store.Claims);
+        Assert.Equal("messages", host.Services.GetRequiredService<EventGuardHostStatus>().Failure!.WorkerName);
+        await host.StopAsync();
+    }
+
+    [Fact]
+    public void Hosted_fault_limit_copy_preserves_every_other_worker_setting()
+    {
+        var original = new WorkPumpOptions(new StoreStartupOptions(StoreCapabilities.ConsumerTransactions, true), 7,
+            TimeSpan.FromSeconds(41), TimeSpan.FromMilliseconds(70), TimeSpan.FromSeconds(3))
+        {
+            StartupTimeout = TimeSpan.FromSeconds(6), SettlementTimeout = TimeSpan.FromSeconds(11),
+            ExternalCallTimeout = TimeSpan.FromSeconds(21), ExternalPermitRetention = TimeSpan.FromHours(2),
+            ExternalPermitCleanupInterval = TimeSpan.FromMinutes(6), HandlerTimeout = TimeSpan.FromSeconds(9)
+        };
+        var hosted = HostedWorkerOptions.WithFaultLimit(original);
+        Assert.Equal(HostedWorkerOptions.DefaultMaximumConsecutiveFaults, hosted.MaximumConsecutiveFaults);
+        foreach (var property in typeof(WorkPumpOptions).GetProperties().Where(p => p.Name != nameof(WorkPumpOptions.MaximumConsecutiveFaults)))
+            Assert.Equal(property.GetValue(original), property.GetValue(hosted));
+        var configured = new WorkPumpOptions { MaximumConsecutiveFaults = 2 };
+        Assert.Same(configured, HostedWorkerOptions.WithFaultLimit(configured));
+    }
+
+    [Fact]
     public async Task Handler_timeout_is_a_transient_failure_and_is_logged()
     {
         var (builder, logs) = Builder();
@@ -148,14 +184,14 @@ public sealed class ResilienceTests
         var settings = new EventGuardConfiguration(ConfigurationTests.Json("""
             {"EventGuard":{"Defaults":{"Worker":{"HandlerTimeout":"00:00:20","MaximumConsecutiveFaults":60}},
               "Workers":{"fast":{"Worker":{"HandlerTimeout":"00:00:02"}},
-                "legacy":{"Worker":{"HandlerTimeout":"disabled","MaximumConsecutiveFaults":"unlimited"}}}}}
+                "legacy":{"Worker":{"HandlerTimeout":"disabled","MaximumConsecutiveFaults":1000000}}}}}
             """).GetSection("EventGuard"));
         var fast = settings.GetWorkerOptions("fast");
         Assert.Equal(TimeSpan.FromSeconds(2), fast.HandlerTimeout);
         Assert.Equal(60, fast.MaximumConsecutiveFaults);
         var legacy = settings.GetWorkerOptions("legacy");
         Assert.Null(legacy.HandlerTimeout);
-        Assert.Null(legacy.MaximumConsecutiveFaults);
+        Assert.Equal(1_000_000, legacy.MaximumConsecutiveFaults);
         Assert.Equal(TimeSpan.FromSeconds(20), settings.GetWorkerOptions("other").HandlerTimeout);
         Assert.Null(new EventGuardConfiguration(ConfigurationTests.Json("{}").GetSection("EventGuard")).GetWorkerOptions("other").HandlerTimeout);
     }
@@ -165,6 +201,7 @@ public sealed class ResilienceTests
     [InlineData("HandlerTimeout", "\"soon\"")]
     [InlineData("MaximumConsecutiveFaults", "0")]
     [InlineData("MaximumConsecutiveFaults", "\"never\"")]
+    [InlineData("MaximumConsecutiveFaults", "\"unlimited\"")]
     public void Invalid_handler_timeout_or_fault_limit_names_the_setting(string key, string value)
     {
         var json = "{\"EventGuard\":{\"Workers\":{\"messages\":{\"Worker\":{\"" + key + "\":" + value + "}}}}}";

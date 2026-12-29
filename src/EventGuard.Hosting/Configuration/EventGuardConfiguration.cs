@@ -47,7 +47,7 @@ public sealed class EventGuardConfiguration
             ExternalPermitRetention = Read<TimeSpan?>(name, "Worker", "ExternalPermitRetention", defaults.ExternalPermitRetention, s => string.Equals(s, "disabled", StringComparison.OrdinalIgnoreCase) ? null : Duration(s)),
             ExternalPermitCleanupInterval = Read(name, "Worker", "ExternalPermitCleanupInterval", defaults.ExternalPermitCleanupInterval, Duration),
             HandlerTimeout = Read<TimeSpan?>(name, "Worker", "HandlerTimeout", defaults.HandlerTimeout, s => string.Equals(s, "disabled", StringComparison.OrdinalIgnoreCase) ? null : Duration(s)),
-            MaximumConsecutiveFaults = Read<int?>(name, "Worker", "MaximumConsecutiveFaults", defaults.MaximumConsecutiveFaults, s => string.Equals(s, "unlimited", StringComparison.OrdinalIgnoreCase) ? null : Integer(s))
+            MaximumConsecutiveFaults = Read<int?>(name, "Worker", "MaximumConsecutiveFaults", defaults.MaximumConsecutiveFaults, s => Integer(s))
         });
     }
 

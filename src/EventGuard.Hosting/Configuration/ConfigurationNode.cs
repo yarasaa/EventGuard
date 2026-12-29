@@ -57,7 +57,6 @@ internal sealed record ConfigurationNode(string Key, string Path, string? Value,
         {
             if (new[] { "ExternalPermitRetention", "HandlerTimeout" }.Contains(Key, StringComparer.OrdinalIgnoreCase)
                 && Value.Equals("disabled", StringComparison.OrdinalIgnoreCase)) return;
-            if (Key.Equals("MaximumConsecutiveFaults", StringComparison.OrdinalIgnoreCase) && Value.Equals("unlimited", StringComparison.OrdinalIgnoreCase)) return;
             if (new[] { "Enabled", "RequireNativeStorage" }.Contains(Key, StringComparer.OrdinalIgnoreCase)) _ = bool.Parse(Value);
             else if (new[] { "MaximumConcurrency", "MaximumAttempts", "MaximumBatchSize", "MaximumSubmissionAttempts", "MaximumCalls", "FailureThreshold", "MaximumItems", "MaximumPayloadBytes", "MaximumBytes", "MaximumConsecutiveFaults" }
                 .Contains(Key, StringComparer.OrdinalIgnoreCase)) _ = int.Parse(Value, CultureInfo.InvariantCulture);

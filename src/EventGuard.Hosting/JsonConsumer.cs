@@ -46,9 +46,10 @@ internal sealed class JsonConsumer<TMessage, TSession, THandler>(IServiceProvide
     }
 
     // Startup validation stays fail-fast. After startup, claim/settlement faults (connection loss, failover,
-    // deadlock victims) are logged and retried after FaultDelay; MaximumConsecutiveFaults bounds a persistent fault.
+    // deadlock victims) are logged and retried after FaultDelay. A persistent fault (dropped table, revoked
+    // permission) still stops the host after MaximumConsecutiveFaults, so the orchestrator restarts the process.
     internal Task RunAsync(CancellationToken ct) => new WorkPump<TSession>(store, options.Scope, HandleAsync,
-        options.Retry, options.Worker, OnFault, services.GetService<RuntimeTelemetry>()).RunAsync(ct);
+        options.Retry, HostedWorkerOptions.WithFaultLimit(options.Worker), OnFault, services.GetService<RuntimeTelemetry>()).RunAsync(ct);
 
     private async ValueTask HandleAsync(WorkItem work, ReadOnlyMemory<byte> payload, TSession session, CancellationToken ct)
     {

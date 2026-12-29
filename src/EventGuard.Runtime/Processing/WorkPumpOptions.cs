@@ -37,7 +37,8 @@ public sealed class WorkPumpOptions
     public TimeSpan? HandlerTimeout { get => _handlerTimeout; init => _handlerTimeout = value is { } duration ? Timeout(duration, nameof(HandlerTimeout)) : null; }
     /// <summary>
     /// When a fault callback is supplied, stop a pump loop after this many consecutive claim/settlement faults.
-    /// Null retries indefinitely after <see cref="FaultDelay"/>. Without a fault callback the first fault stops the pump.
+    /// Null retries indefinitely after <see cref="FaultDelay"/>; hosted typed consumers use 10 instead.
+    /// Without a fault callback the first fault stops the pump.
     /// </summary>
     public int? MaximumConsecutiveFaults
     {
