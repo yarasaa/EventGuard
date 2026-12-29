@@ -140,6 +140,8 @@ app.Use(async (context, next) =>
     context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; style-src 'self'; script-src 'none'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    // Production is HTTPS-only at Kestrel; keep browsers from ever downgrading the operator session to HTTP.
+    if (!settings.DevelopmentAccess) context.Response.Headers.StrictTransportSecurity = "max-age=31536000";
     if (settings.DevelopmentAccess)
     {
         if (context.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote)

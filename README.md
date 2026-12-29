@@ -16,17 +16,19 @@ provider, business fields, batch size and deployment platform do not define the 
 See the [general-purpose design requirements](#general-purpose-design-requirements) for
 the development scope and performance acceptance rules. These requirements include open work.
 
-**Status:** experimental `0.1.0-dev.31`, published on nuget.org.
-The name, API and schema are provisional. Examples and templates target dev.31.
-All 16 published packages have passed a clean, nuget.org-only installation and execution
-check on .NET 8 and .NET 10. Install the exact preview version below or build from source.
+**Status:** experimental `0.1.0-dev.32` release candidate; publication pending.
+The name, API and schema are provisional. Examples and templates target dev.32.
+Until its NuGet publication is verified, build this candidate from source using the local feed below.
+The last verified published preview is `0.1.0-dev.31`.
+dev.32 adds [handler deadlines and failure logs](#handler-deadlines-and-failure-logs),
+store-fault retry in hosted consumers and [worker health](#worker-health). Schemas are unchanged.
 See the [development acceptance criteria](#development-acceptance-criteria) for remaining work.
 The optional modules add
 typed jobs, consistent source snapshots, batches, external-service result handling and durable
 workflows. Your application supplies its business models, queries and service adapters.
 
 Base schemas: **PostgreSQL 11 / SQL Server 8**. Optional schemas:
-**Jobs 3 / External actions 9 / Snapshots 1 / Workflows 1** in dev.31.
+**Jobs 3 / External actions 9 / Snapshots 1 / Workflows 1** in dev.32 (unchanged from dev.31).
 Published dev.30 uses Jobs 2 and External actions 4; see
 [native external storage](#native-external-storage-dev31) for the migration and permissions
 required before upgrading. Enable only the modules you need.
@@ -339,9 +341,9 @@ feeds and enable nuget.org for upstream dependencies:
 ```
 
 ```bash
-dotnet add package EventGuard.PostgreSql --version 0.1.0-dev.31
-dotnet add package EventGuard.Runtime --version 0.1.0-dev.31
-dotnet add package EventGuard.RabbitMq --version 0.1.0-dev.31
+dotnet add package EventGuard.PostgreSql --version 0.1.0-dev.32
+dotnet add package EventGuard.Runtime --version 0.1.0-dev.32
+dotnet add package EventGuard.RabbitMq --version 0.1.0-dev.32
 ```
 
 Nuget.org also supplies native-driver and framework dependencies. For repeatable restore,
@@ -374,8 +376,8 @@ NuGet package. All packages target modern .NET 8/10, not .NET Framework 4.x.
 
 ## Hosted worker quick start
 
-This template uses the configuration API described below and targets the published
-`0.1.0-dev.31` packages.
+This template uses the configuration API described below and targets the
+`0.1.0-dev.32` packages.
 
 This is the recommended starting point for a Worker Service or ASP.NET Core application.
 The [worker template](https://github.com/yarasaa/EventGuard/tree/main/templates/EventGuard.Worker) separates contracts, handlers,
@@ -640,6 +642,8 @@ or prevent an application's direct calls to `SubmitAsync`.
 | `Worker.MaximumConcurrency` | 4 for typed consumers/single/result-page workers; 1 for remote batch workers; 1–1,024, per process and per selected phase |
 | `Worker.LeaseDuration` | 30 seconds; positive, at most one hour |
 | `Worker.IdleDelay`, `Worker.FaultDelay` | 250 ms / 1 second; positive, at most one minute |
+| `Worker.HandlerTimeout` | Disabled; positive supported timer duration or `disabled`. Typed consumers and `WorkPump` cancel the handler token and record a transient `TimeoutException` attempt. Prefer a value below `LeaseDuration`. See [handler deadlines and failure logs](#handler-deadlines-and-failure-logs). |
+| `Worker.MaximumConsecutiveFaults` | `unlimited`; 1–1,000,000. Typed consumers log claim/settlement faults and retry after `FaultDelay`; this many consecutive faults in one loop stop the host. |
 | `Worker.StartupTimeout`, `Worker.SettlementTimeout` | 5 / 10 seconds; positive supported timer durations |
 | `Worker.ExternalCallTimeout` | Omitted: remaining lease; configured: positive timer duration, capped by the actual remaining lease and shared permit |
 | `Worker.ExternalPermitRetention`, `ExternalPermitCleanupInterval` | 1 day / 5 minutes. Retention: 1 hour–365 days or `disabled`; interval: 1 second–1 day. Full cleanup pages continue on subsequent polls. |
@@ -699,6 +703,8 @@ so its application-specific provider/schema/identity settings remain separate. I
 `MaximumConcurrency` and `LeaseSeconds` are code defaults; `Processing:Defaults` and
 `Processing:Workers:products` override them. For example:
 `EventGuard__Processing__Workers__products__Worker__MaximumConcurrency=8`.
+Since dev.32 the template sets `Processing:Defaults:Worker:HandlerTimeout` to 25 seconds,
+below its 30-second lease; raise both together for slower handlers.
 
 Database connections/schema, Kafka's native `ConsumerConfig`, RabbitMQ's `ConnectionFactory`,
 HTTP clients and dashboard/OIDC settings remain in their documented application configuration.
@@ -816,8 +822,8 @@ Create `NuGet.Config` in that directory using the [package-source configuration 
 Then install only the packages needed for this consumer:
 
 ```bash
-dotnet add package EventGuard.PostgreSql --version 0.1.0-dev.31
-dotnet add package EventGuard.Runtime --version 0.1.0-dev.31
+dotnet add package EventGuard.PostgreSql --version 0.1.0-dev.32
+dotnet add package EventGuard.Runtime --version 0.1.0-dev.32
 ```
 
 Replace the generated `Program.cs` with this **complete file**:
@@ -1116,9 +1122,13 @@ application scopes must remain stable.
 
 Infrastructure failures and business failures have different meanings. Retry policy
 records eligible transient failures; permanent failures or exhausted attempts become
-terminal. The default pump stops on an unhandled infrastructure fault and exposes it to
-the host. An optional fault callback can report and delay before continuing. Cancellation
-does not prove rollback, and arbitrary user handlers must cooperate with shutdown.
+terminal. A low-level `WorkPump` without a fault callback stops on an unhandled
+infrastructure fault and exposes it to the host. Hosted typed consumers (`AddJsonConsumer`,
+`AddKafkaJsonConsumer`, `AddRabbitMqJsonConsumer`) supply one: a claim or settlement fault
+such as a dropped connection, failover or deadlock is logged and retried after
+`Worker.FaultDelay`. Set `Worker.MaximumConsecutiveFaults` to stop the host when a fault
+persists. Startup validation always fails fast. Cancellation does not prove rollback, and
+arbitrary user handlers must cooperate with shutdown and `Worker.HandlerTimeout`.
 
 | Operation | Rule |
 | --- | --- |
@@ -1134,6 +1144,24 @@ receipt is not proof that no transaction is running. Changed content under an ex
 request ID conflicts. Accepted replay queues work for application workers; the panel
 does not run the handler or prove its completion. Authorization belongs to the host;
 a scope value or SDK decision object is not permission to issue commands.
+
+### Handler deadlines and failure logs
+
+A consumer keeps its transaction and work-row lock open while the handler runs. Without a
+deadline, a handler that never returns holds that work, one concurrency slot and one database
+connection until the process stops; other workers skip the locked row even after its lease
+expires. `Worker.HandlerTimeout` bounds one attempt. When it elapses the handler's token is
+cancelled; once the handler observes it, the store rolls back the handler's writes and records
+a transient `TimeoutException` attempt within the retry budget. Shutdown is not reported as a
+timeout. A handler that ignores its token cannot be stopped this way; use
+[worker health](#worker-health) to restart that process.
+
+Hosted consumers log under the `EventGuard.Hosting.Consumer` category. Each failed attempt or
+store fault produces a Warning with the worker name, work ID, attempt number, exception type and
+SQLSTATE when the provider supplies one. Exception messages and stacks can contain SQL, payload
+fields or credentials, so they are written only at Debug level for that category; enable it
+temporarily while investigating. The durable `last_reason` still stores only the retry
+decision code, such as `transient-failure` or `attempt-budget-exhausted`.
 
 ## Configure the dashboard
 
@@ -1216,7 +1244,8 @@ Apply `OperationsIndexes`, `OutboxReadIndexes` and, when enabled, `AuditIndexes`
 from the selected Operations provider during migration. Dashboard startup validates
 schemas/indexes/access and never runs DDL. The pilot's initialization shows this setup.
 
-Production requires HTTPS and exact allowed hosts. Configure shared, persistent,
+Production requires HTTPS and exact allowed hosts, and responses carry a one-year
+`Strict-Transport-Security` header. Configure shared, persistent,
 protected Data Protection keys for multiple pods/restarts using `KeyRingPath`,
 `KeyProtectionCertificatePath` and its secret password. Do not blindly trust forwarded
 headers. Cookies expire after 30 minutes; immediate permission revocation is not supplied.
@@ -1278,8 +1307,10 @@ storage returns 503. Responses are not cached.
 
 ## Monitoring and deployment
 
-Runtime telemetry is optional and contains no payload, work ID or tenant labels by
-default. Export through an application-owned collector. Use a single telemetry object
+Runtime telemetry contains no payload, work ID or tenant labels by default. `AddEventGuard`
+registers one `RuntimeTelemetry` per host for [worker health](#worker-health); it exports
+nothing until an application-owned collector listens. Register your own instance to share it
+with an exporter. Use a single telemetry object
 per process and promptly buffer/export observations; arbitrary synchronous listeners can
 still add latency. Telemetry does not authorize retry, ownership or state changes.
 
@@ -1314,6 +1345,30 @@ full-page writes enabled. SQL Server requires major version 16+, RCSI enabled, d
 durability disabled and MARS disabled. Initialization does not change database-wide
 settings. SQL Server claim RepeatableRead/READPAST, execution XLOCK and pooled connection
 ReadCommitted reset are part of the provider contract. Do not relax durability for speed.
+
+### Worker health
+
+`AddEventGuard` registers `EventGuardHealth`, a process-local liveness check. It reports
+unhealthy when a supervised worker has stopped or when a consumer/outbox cycle has stayed
+active longer than the threshold you pass. Store outages that fail fast and are retried stay
+healthy, because restarting would not help. Choose a threshold above `HandlerTimeout` plus
+`SettlementTimeout` and your slowest expected claim. It does not measure backlog or queue age;
+use the dashboard for those. The report contains worker names, error types and durations,
+never payloads.
+
+The generated worker has no HTTP listener. In an ASP.NET Core host, or after adding one:
+
+```csharp
+app.MapGet("/health/live", (EventGuardHealth health) =>
+{
+    var report = health.Check(stallAfter: TimeSpan.FromMinutes(2));
+    return report.IsHealthy ? Results.Text("Live") : Results.Text(report.Description, statusCode: 503);
+});
+```
+
+Then add a `livenessProbe` to `deploy/openshift/worker.yaml` and allow its port in that
+file's NetworkPolicy. The worker manifest already includes a PodDisruptionBudget and a
+NetworkPolicy that denies inbound traffic.
 
 ### OpenShift Local
 
@@ -1376,13 +1431,13 @@ Run the [load experiments](#load-experiments) in your own target environment.
 
 ### Upgrade and recovery sequence
 
-| Role / operation in dev.28 | PostgreSQL schema | SQL Server schema |
+| Role / operation in dev.32 | PostgreSQL schema | SQL Server schema |
 | --- | --- | --- |
 | Worker/producer startup and command hosts | 11 | 8 |
 | Explicit provider migration input | New store or 1–11 | New store or 1–8 |
 | Migration output | 11 | 8 |
 
-Dev.30 keeps the base schema versions introduced in dev.24 (PostgreSQL 11 / SQL Server 8).
+Dev.32 keeps the base schema versions introduced in dev.24 (PostgreSQL 11 / SQL Server 8).
 Optional modules require their own explicit migrations; see the module sections below.
 
 The dev.23 → dev.24 PostgreSQL migration creates `ix_claim_due` and removes
@@ -1445,7 +1500,7 @@ examples below target .NET 10; a .NET 8 application needs a matching runtime ima
    ```bash
    dotnet publish -c Release -p:AssemblyName=EventGuardWorker -o ./publish
    docker build -f /absolute/path/to/EventGuard/deploy/Dockerfile.worker \
-     -t YOUR_REGISTRY/eventguard-worker:0.1.0-dev.31 ./publish
+     -t YOUR_REGISTRY/eventguard-worker:0.1.0-dev.32 ./publish
    # From the EventGuard checkout, build the dashboard image:
    bash eng/dashboard-image.sh
    ```
@@ -2765,7 +2820,7 @@ exchanges GitHub's identity for a short-lived publishing credential.
    Its artifact must contain all 16 packages and `release.json`; older runs without this
    artifact do not qualify. Record the numeric run ID from its Actions URL.
 2. Open **Actions → publish-nuget-preview → Run workflow**, choose `main`, enter that CI
-   run ID and the exact preview version from `Directory.Build.props` (currently `0.1.0-dev.31`).
+   run ID and the exact preview version from `Directory.Build.props` (currently `0.1.0-dev.32`).
    The workflow refuses another commit, another branch, a failed/incomplete CI run,
    pull-request builds, stable versions, missing/extra packages or changed package bytes.
    It downloads the tested packages without rebuilding or repeating the native test suite.

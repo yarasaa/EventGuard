@@ -56,6 +56,7 @@ public sealed class DashboardSecurityTests
         Assert.DoesNotContain("Other tenant", html);
         Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
         Assert.Contains("frame-ancestors 'none'", response.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal("max-age=31536000", response.Headers.GetValues("Strict-Transport-Security").Single());
     }
 
     [Fact]

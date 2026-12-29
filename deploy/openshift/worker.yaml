@@ -16,14 +16,36 @@ spec:
       securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: worker
-          image: YOUR_REGISTRY/eventguard-worker:0.1.0-dev.31
+          image: YOUR_REGISTRY/eventguard-worker:0.1.0-dev.32
           args: [run]
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits: {cpu: '1', memory: 512Mi}
+          # The generated worker has no HTTP listener. If you expose EventGuardHealth (README: "Worker health"),
+          # add a livenessProbe here and allow its port in the NetworkPolicy below.
           envFrom:
             - configMapRef: {name: eventguard-worker-config}
             - secretRef: {name: eventguard-worker-runtime}
           volumeMounts: [{name: tmp, mountPath: /tmp}]
       volumes: [{name: tmp, emptyDir: {sizeLimit: 64Mi}}]
+---
+# Keep one replica through voluntary disruptions (node drains, upgrades). Expired leases let it recover a drained pod's work.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: eventguard-worker
+  namespace: eventguard
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: eventguard-worker}}
+---
+# Workers only make outbound database/broker connections; deny all inbound traffic.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: eventguard-worker-ingress
+  namespace: eventguard
+spec:
+  podSelector: {matchLabels: {app: eventguard-worker}}
+  policyTypes: [Ingress]

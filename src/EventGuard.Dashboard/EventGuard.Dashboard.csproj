@@ -12,5 +12,6 @@
     <ProjectReference Include="../EventGuard.Operations.SqlServer/EventGuard.Operations.SqlServer.csproj" />
     <PackageReference Include="prometheus-net" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Condition="'$(TargetFramework)' != 'net8.0'" />
   </ItemGroup>
 </Project>

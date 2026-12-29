@@ -20,6 +20,8 @@
     <!-- Explicit patched lower bounds for SqlClient's transitive PKCS dependency. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="8.0.2" Condition="'$(TargetFramework)' == 'net8.0'" />
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.21" Condition="'$(TargetFramework)' != 'net8.0'" />
+    <!-- Patched lower bound for IdentityModel's transitive dependency on .NET 10 (GHSA-jhxf-6qff-p2jg affects 10.0.0–10.0.15). -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(TargetFramework)' != 'net8.0'" />
     <PackageVersion Include="Confluent.Kafka" Version="2.15.1" />
     <PackageVersion Include="RabbitMQ.Client" Version="7.2.2" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.10.0" />

@@ -1,3 +1,4 @@
+using EventGuard.Runtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -11,6 +12,9 @@ public static class EventGuardServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<EventGuardHostStatus>();
+        // Process-local loop progress for EventGuardHealth. An application-registered instance is resolved instead.
+        services.TryAddSingleton<RuntimeTelemetry>();
+        services.TryAddSingleton<EventGuardHealth>();
         services.AddHostedService<EventGuardHostedService>();
         return new(services, services.LastOrDefault(d => d.ServiceType == typeof(EventGuardConfiguration))?.ImplementationInstance as EventGuardConfiguration);
     }
@@ -54,7 +58,7 @@ public sealed class EventGuardBuilder
             throw new ArgumentException("A consumer for this durable scope is already registered in this host.", nameof(options));
         Services.TryAddScoped<THandler>();
         Services.AddKeyedSingleton<IEventGuardConsumer<TMessage>>(name, (sp, _) =>
-            new JsonConsumer<TMessage, TSession, THandler>(sp,
+            new JsonConsumer<TMessage, TSession, THandler>(sp, name,
                 storeFactory is null ? sp.GetRequiredService<ITransactionalWorkStore<TSession>>() : storeFactory(sp)
                     ?? throw new InvalidOperationException($"EventGuard consumer '{name}' has no store."), options));
         JsonConsumer<TMessage, TSession, THandler> Resolve(IServiceProvider sp) =>

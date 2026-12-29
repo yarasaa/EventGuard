@@ -22,7 +22,7 @@ internal sealed record ConfigurationNode(string Key, string Path, string? Value,
     internal void Profile()
     {
         Keys("Enabled", "Worker", "Retry", "Batch", "External", "CallLimit", "Phases", "Polling", "ResultBatch");
-        Child("Worker")?.Keys("MaximumConcurrency", "LeaseDuration", "IdleDelay", "FaultDelay", "StartupTimeout", "SettlementTimeout", "ExternalCallTimeout", "ExternalPermitRetention", "ExternalPermitCleanupInterval");
+        Child("Worker")?.Keys("MaximumConcurrency", "LeaseDuration", "IdleDelay", "FaultDelay", "StartupTimeout", "SettlementTimeout", "ExternalCallTimeout", "ExternalPermitRetention", "ExternalPermitCleanupInterval", "HandlerTimeout", "MaximumConsecutiveFaults");
         Child("ResultBatch")?.Keys("MaximumItems", "MaximumBytes", "ExecutionTimeout", "FailureRecordingTimeout");
         Child("Retry")?.Keys("MaximumAttempts", "InitialDelay", "MaximumDelay", "JitterRatio");
         Child("Batch")?.Keys("MaximumBatchSize", "CollectionWindow", "MaximumPayloadBytes", "RequireNativeStorage");
@@ -55,9 +55,11 @@ internal sealed record ConfigurationNode(string Key, string Path, string? Value,
         if (Value is null || Children.Count > 0) throw new EventGuardConfigurationException(Path, "A scalar value is required.");
         try
         {
-            if (Key.Equals("ExternalPermitRetention", StringComparison.OrdinalIgnoreCase) && Value.Equals("disabled", StringComparison.OrdinalIgnoreCase)) return;
+            if (new[] { "ExternalPermitRetention", "HandlerTimeout" }.Contains(Key, StringComparer.OrdinalIgnoreCase)
+                && Value.Equals("disabled", StringComparison.OrdinalIgnoreCase)) return;
+            if (Key.Equals("MaximumConsecutiveFaults", StringComparison.OrdinalIgnoreCase) && Value.Equals("unlimited", StringComparison.OrdinalIgnoreCase)) return;
             if (new[] { "Enabled", "RequireNativeStorage" }.Contains(Key, StringComparer.OrdinalIgnoreCase)) _ = bool.Parse(Value);
-            else if (new[] { "MaximumConcurrency", "MaximumAttempts", "MaximumBatchSize", "MaximumSubmissionAttempts", "MaximumCalls", "FailureThreshold", "MaximumItems", "MaximumPayloadBytes", "MaximumBytes" }
+            else if (new[] { "MaximumConcurrency", "MaximumAttempts", "MaximumBatchSize", "MaximumSubmissionAttempts", "MaximumCalls", "FailureThreshold", "MaximumItems", "MaximumPayloadBytes", "MaximumBytes", "MaximumConsecutiveFaults" }
                 .Contains(Key, StringComparer.OrdinalIgnoreCase)) _ = int.Parse(Value, CultureInfo.InvariantCulture);
             else if (Key.Equals("JitterRatio", StringComparison.OrdinalIgnoreCase)) _ = double.Parse(Value, CultureInfo.InvariantCulture);
             else if (int.TryParse(Key, out _))

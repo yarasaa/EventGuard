@@ -28,6 +28,24 @@ public sealed class WorkPumpOptions
     public TimeSpan SettlementTimeout { get => _settlementTimeout; init => _settlementTimeout = Timeout(value, nameof(SettlementTimeout)); }
     public TimeSpan? ExternalCallTimeout { get => _externalCallTimeout; init => _externalCallTimeout = value is { } duration ? Timeout(duration, nameof(ExternalCallTimeout)) : null; }
 
+    private TimeSpan? _handlerTimeout;
+    private int? _maximumConsecutiveFaults;
+    /// <summary>
+    /// Cancels the handler's token after this duration and records the attempt as a transient <see cref="TimeoutException"/>.
+    /// Null disables the deadline. Handlers must observe their token; settlement keeps its own timeouts.
+    /// </summary>
+    public TimeSpan? HandlerTimeout { get => _handlerTimeout; init => _handlerTimeout = value is { } duration ? Timeout(duration, nameof(HandlerTimeout)) : null; }
+    /// <summary>
+    /// When a fault callback is supplied, stop a pump loop after this many consecutive claim/settlement faults.
+    /// Null retries indefinitely after <see cref="FaultDelay"/>. Without a fault callback the first fault stops the pump.
+    /// </summary>
+    public int? MaximumConsecutiveFaults
+    {
+        get => _maximumConsecutiveFaults;
+        init => _maximumConsecutiveFaults = value is null or (>= 1 and <= 1_000_000)
+            ? value : throw new ArgumentOutOfRangeException(nameof(MaximumConsecutiveFaults));
+    }
+
     private static TimeSpan Timeout(TimeSpan value, string name) => value > TimeSpan.Zero
         && value <= TimeSpan.FromMilliseconds(uint.MaxValue - 1) ? value : throw new ArgumentOutOfRangeException(name);
 

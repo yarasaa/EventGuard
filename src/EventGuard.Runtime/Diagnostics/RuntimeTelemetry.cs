@@ -22,13 +22,17 @@ public sealed partial class RuntimeTelemetry : IDisposable
     }
     internal long Begin(string component)
     {
-        Interlocked.Increment(ref For(component).Active);
+        var state = For(component);
+        Interlocked.Increment(ref state.Active);
+        var started = Stopwatch.GetTimestamp();
+        Track(state, started);
         try { _active.Add(1, new KeyValuePair<string, object?>("component", component)); } catch { /* Observer faults must not alter processing. */ }
-        return Stopwatch.GetTimestamp();
+        return started;
     }
     internal void End(string component, string outcome, long started)
     {
         var state = For(component);
+        Release(state, started);
         Interlocked.Decrement(ref state.Active);
         Interlocked.Exchange(ref state.LastCycle, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         RecordOutcome(state, outcome);
