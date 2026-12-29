@@ -39,6 +39,39 @@ public sealed class CancellationClassificationTests
         }
         finally { CultureInfo.CurrentUICulture = previous; }
     }
+
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("fr-FR")]
+    [InlineData("tr-TR")]
+    public void Pending_cancel_before_a_session_requires_the_cancelled_token_and_the_driver_cancellation(string culture)
+    {
+        var previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            // Deterministically take SqlCommand's pending-cancel branch, which runs before Execute* obtains a session.
+            // This intentionally probes the pinned driver; changes to its internals require review.
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            using var connection = new SqlConnection("Server=127.0.0.1;Encrypt=False");
+            using var command = new SqlCommand("SELECT 1", connection);
+            var getStateObject = typeof(SqlCommand).GetMethod("GetStateObject", flags)!;
+            var arguments = new object?[getStateObject.GetParameters().Length];
+            typeof(SqlCommand).GetField("_pendingCancel", flags)!.SetValue(command, true);
+            var thrown = Assert.Throws<TargetInvocationException>(() => getStateObject.Invoke(command, arguments));
+            var error = Assert.IsType<InvalidOperationException>(thrown.InnerException);
+            Assert.Equal("GetStateObject", error.TargetSite?.Name);
+            using var stop = new CancellationTokenSource();
+            Assert.False(SqlServerProtocol.IsCommandCancellation(error, stop.Token));
+            stop.Cancel();
+            Assert.True(SqlServerProtocol.IsCommandCancellation(error, stop.Token));
+            Assert.False(SqlServerProtocol.IsCommandCancellation(new InvalidOperationException(error.Message), stop.Token));
+            // Without a pending cancel the unopened connection fails instead; that is never cancellation.
+            var closed = Assert.Throws<TargetInvocationException>(() => getStateObject.Invoke(command, arguments));
+            Assert.False(SqlServerProtocol.IsCommandCancellation(closed.InnerException!, stop.Token));
+        }
+        finally { CultureInfo.CurrentUICulture = previous; }
+    }
 }
 
 public sealed class CancellationTests(DatabaseFixture db) : IClassFixture<DatabaseFixture>

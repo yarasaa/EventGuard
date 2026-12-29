@@ -1,4 +1,5 @@
 using System.Data;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 
@@ -39,15 +40,31 @@ internal static class SqlServerProtocol
     {
         if (!ct.IsCancellationRequested) return false;
         if (error is SqlException) return true;
-        // The pinned SqlClient driver throws SQL.OperationCancelled() at these two sites.
+        // The pinned SqlClient driver throws SQL.OperationCancelled() at the sites below.
         // Its message is localized and has no error code. Keep the match narrow: an unrelated
         // InvalidOperationException must still fail, even when shutdown happens concurrently.
         // A driver update that changes these sites fails closed and needs the regression probe updated.
-        var site = error.TargetSite;
-        return error is InvalidOperationException
-            && site?.DeclaringType?.Assembly == typeof(SqlConnection).Assembly
-            && site.DeclaringType.FullName == "Microsoft.Data.SqlClient.TdsParserStateObject"
-            && site.Name is "ExecuteFlush" or "CancelWritePacket";
+        if (error is not InvalidOperationException || error.TargetSite is not { DeclaringType: { } type } site
+            || type.Assembly != typeof(SqlConnection).Assembly) return false;
+        return type.FullName switch
+        {
+            "Microsoft.Data.SqlClient.TdsParserStateObject" => site.Name is "ExecuteFlush" or "CancelWritePacket",
+            // A cancel that lands after Execute* starts but before it takes a session throws here too. The same
+            // site also reports a closed connection, so require the driver's own cancellation message as well.
+            "Microsoft.Data.SqlClient.SqlCommand" => site.Name == "GetStateObject" && error.Message == DriverCancellationMessage(),
+            _ => false
+        };
+    }
+
+    private static readonly MethodInfo? OperationCancelled = typeof(SqlConnection).Assembly
+        .GetType("Microsoft.Data.SqlClient.SQL")?
+        .GetMethod("OperationCancelled", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, Type.EmptyTypes);
+
+    // Built in the current UI culture, like the exception it is compared with. Unknown driver shapes fail closed.
+    private static string? DriverCancellationMessage()
+    {
+        try { return (OperationCancelled?.Invoke(null, null) as Exception)?.Message; }
+        catch (TargetInvocationException) { return null; }
     }
     public static string QuoteSchema(string schema)
     {
