@@ -16,10 +16,11 @@ provider, business fields, batch size and deployment platform do not define the 
 See the [general-purpose design requirements](#general-purpose-design-requirements) for
 the development scope and performance acceptance rules. These requirements include open work.
 
-**Status:** experimental `0.1.0-dev.32` release candidate; publication pending.
+**Status:** experimental `0.1.0-dev.32`, published on nuget.org.
 The name, API and schema are provisional. Examples and templates target dev.32.
-Until its NuGet publication is verified, build this candidate from source using the local feed below.
-The last verified published preview is `0.1.0-dev.31`.
+All 16 published packages restore and build from nuget.org alone on .NET 8 and .NET 10, and
+the generated worker passed its migrate, check, submit, run and status flow against PostgreSQL
+using only nuget.org. Install the exact preview version below or build from source.
 dev.32 adds [handler deadlines and failure logs](#handler-deadlines-and-failure-logs),
 store-fault retry in hosted consumers and [worker health](#worker-health). Schemas are unchanged.
 See the [development acceptance criteria](#development-acceptance-criteria) for remaining work.
@@ -376,7 +377,7 @@ NuGet package. All packages target modern .NET 8/10, not .NET Framework 4.x.
 
 ## Hosted worker quick start
 
-This template uses the configuration API described below and targets the
+This template uses the configuration API described below and targets the published
 `0.1.0-dev.32` packages.
 
 This is the recommended starting point for a Worker Service or ASP.NET Core application.
